@@ -1,0 +1,2404 @@
+-- Creator tools
+-- /Jail (ME) /unjail (ME) /Antifling /esp /kill /GGun /Dparticles /Dparticles2
+-- /DShade /Skybox1 /Skybox2 /Skybox3 /SkyReset /DReload /broomF /SC /fog
+-- /noclip /fly + Speed glitch
+-- Gears of CC: Speed coil, Gravity coil, Rainbown carpet, IceShot, Hairdryer (hotbar 3 slots)
+-- Death effects: Frost
+-- Beam customizer (beta) — cores sólidas, sem chroma
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local Debris = game:GetService("Debris")
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+local ContentProvider = game:GetService("ContentProvider")
+local lp = Players.LocalPlayer
+
+----------------------------------------------------------------
+-- CONFIG
+----------------------------------------------------------------
+local SKY_THEMES = {
+	skybox1 = {
+		ids = { Bk = "", Dn = "", Ft = "", Lf = "", Rt = "", Up = "" },
+		atmColor = Color3.fromRGB(255, 175, 215), atmDecay = Color3.fromRGB(255, 140, 200),
+		density = 0.5, haze = 2.2, clock = 14, stars = 0,
+		ambient = Color3.fromRGB(255, 200, 225), tint = Color3.fromRGB(255, 225, 240),
+	},
+	skybox2 = {
+		ids = { Bk = "", Dn = "", Ft = "", Lf = "", Rt = "", Up = "" },
+		atmColor = Color3.fromRGB(70, 255, 190), atmDecay = Color3.fromRGB(110, 70, 255),
+		density = 0.35, haze = 1.6, clock = 0, stars = 3000,
+		ambient = Color3.fromRGB(40, 90, 110), tint = Color3.fromRGB(190, 255, 235),
+	},
+}
+local GRAY_LEVEL = 128
+local FROST_TEXTURE_ID = 113144089518032
+local ICESHOT_TEXTURE_ID = 129729442180063
+local ICE_WALL_TEXTURE = 2022907
+local GEAR_SPEED_SOUND = "rbxassetid://98369812393351"
+local GEAR_GRAV_SOUND = "rbxassetid://121523754484355"
+local HAIRDRYER_SOUND = nil
+
+local MAX_ACTIVE_GEARS = 3
+local HAIRDRYER_KEY = 11719016
+local ICESHOT_KEY = "iceshot"
+local iceSelected = false
+
+local GEARS = {
+	{ id = 99119158, name = "Speed coil" },
+	{ id = 16688968, name = "Gravity coil" },
+	{ id = 225921000, name = "Rainbown carpet" },
+	{ id = ICESHOT_KEY, name = "IceShot", customDecal = ICESHOT_TEXTURE_ID, noSettings = true },
+	{ id = HAIRDRYER_KEY, name = "Hairdryer", noSettings = true },
+}
+
+local ICESHOT_SHOT_SOUND = "rbxassetid://96782011565622"
+local ICESHOT_RELOAD_SOUND = "rbxassetid://86071616496543"
+local ICESHOT_ARM_TIME = 10
+local ICESHOT_COOLDOWN = 10
+local ICESHOT_FREEZE_TIME = 3
+local ICESHOT_DESPAWN_DELAY = 1
+local ICESHOT_TAP_TIME = 0.3
+local ICESHOT_TAP_DIST = 14
+
+local HAIRDRYER_PUSH_RADIUS = 14
+local HAIRDRYER_PUSH_FORCE = 70
+local HAIRDRYER_CONE_DOT = 0.55
+local HAIRDRYER_BALL_LIFE = 3
+
+local FROST_LIFE = 10
+local FROST_FADE_IN = 1
+
+-- paleta sólida do Beam customizer (sem gradiente/chroma)
+local BEAM_PALETTE = {
+	Color3.fromRGB(255, 0, 0), Color3.fromRGB(255, 255, 0), Color3.fromRGB(255, 255, 255),
+	Color3.fromRGB(255, 0, 170), Color3.fromRGB(255, 85, 0), Color3.fromRGB(100, 220, 255),
+	Color3.fromRGB(60, 230, 50), Color3.fromRGB(30, 60, 255), Color3.fromRGB(165, 85, 255),
+}
+
+local DRELOAD_URL = "https://scriptblox.com/raw/Universal-Script-mmv-no-reload-animation-226822"
+local BROOM_URL = "https://scriptblox.com/raw/MMV-Witchs-Broom-Fly-235289"
+local RELOAD_PATTERNS = { "reload", "recarreg", "recarga" }
+
+local FLY_SPEED = 60
+local CARPET_OFFSET = CFrame.new(0, -2.5, 0)
+local CARPET_ROT = CFrame.Angles(0, 0, 0)
+
+do
+	local ok, g = pcall(function() return getgenv() end)
+	if ok and g then
+		if g.__PROEZA_CLEAN then pcall(g.__PROEZA_CLEAN) end
+	end
+end
+
+local conns = {}
+local function track(c) table.insert(conns, c) return c end
+
+----------------------------------------------------------------
+-- UI
+----------------------------------------------------------------
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+local guiParent, playerGui
+do
+	local ok, r = pcall(function() return gethui and gethui() end)
+	guiParent = (ok and r) or game:GetService("CoreGui")
+	playerGui = lp:FindFirstChildOfClass("PlayerGui") or lp:WaitForChild("PlayerGui")
+	if not pcall(function() return guiParent.Name end) then guiParent = playerGui end
+end
+
+local gui = new("ScreenGui", {
+	Name = "ProezaPainel", ResetOnSpawn = false, IgnoreGuiInset = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 100,
+}, guiParent)
+
+local WHITE = Color3.new(1, 1, 1)
+local BTN = Color3.fromRGB(82, 82, 86)
+local RED = Color3.fromRGB(170, 60, 60)
+local ROW_BG = Color3.fromRGB(70, 70, 73)
+local DESC = Color3.fromRGB(150, 150, 153)
+local GEAR_GRAY = Color3.fromRGB(96, 96, 96)
+local GEAR_GREEN = Color3.fromRGB(82, 224, 20)
+
+local function resolveDecalImage(id)
+	local url = "rbxassetid://" .. tostring(id)
+	local ok, objs = pcall(function() return game:GetObjects(url) end)
+	if ok and type(objs) == "table" and objs[1] then
+		local o = objs[1]
+		local tex
+		if o:IsA("Decal") or o:IsA("Texture") then tex = o.Texture end
+		pcall(function() o:Destroy() end)
+		if tex and tex ~= "" then return tex end
+	end
+	return url
+end
+
+local function playLocalSound(sound)
+	task.spawn(function()
+		pcall(function() ContentProvider:PreloadAsync({ sound }) end)
+		local ok = pcall(function() SoundService:PlayLocalSound(sound) end)
+		if not ok then pcall(function() sound:Play() end) end
+	end)
+end
+
+local orb = new("TextButton", {
+	Name = "Orb", Size = UDim2.fromOffset(44, 44), Position = UDim2.new(0, 20, 0.4, 0),
+	BackgroundColor3 = Color3.fromRGB(32, 34, 31), Text = "★", Font = Enum.Font.SourceSansBold,
+	TextSize = 26, TextColor3 = WHITE, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 20,
+}, gui)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, orb)
+local lockIcon = new("TextLabel", {
+	Size = UDim2.fromOffset(18, 18), Position = UDim2.new(1, -12, 0, -6),
+	BackgroundTransparency = 1, Text = "🔒", TextSize = 14, Visible = false, ZIndex = 21,
+}, orb)
+
+local panel = new("Frame", {
+	Name = "Panel", Size = UDim2.fromOffset(330, 380), Position = UDim2.new(0.5, -165, 0.5, -190),
+	BackgroundColor3 = Color3.fromRGB(48, 48, 50), BorderSizePixel = 0, Visible = false,
+	Active = true, ZIndex = 10,
+}, gui)
+new("UIStroke", { Color = Color3.fromRGB(22, 22, 24), Thickness = 2 }, panel)
+
+local headerBar = new("Frame", {
+	Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = Color3.fromRGB(38, 38, 40),
+	BorderSizePixel = 0, ZIndex = 11,
+}, panel)
+
+new("TextLabel", {
+	Size = UDim2.new(1, -60, 1, 0), Position = UDim2.fromOffset(12, 0),
+	BackgroundTransparency = 1, Text = "Creator tools",
+	Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = WHITE,
+	TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12,
+}, headerBar)
+
+local closeBtn = new("TextButton", {
+	Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -42, 0, 6),
+	BackgroundColor3 = RED, Text = "X", Font = Enum.Font.GothamBlack,
+	TextSize = 20, TextColor3 = WHITE, TextStrokeTransparency = 0, ZIndex = 13,
+}, panel)
+new("UIStroke", { Color = Color3.fromRGB(110, 35, 35), Thickness = 2 }, closeBtn)
+
+local scroll = new("ScrollingFrame", {
+	Size = UDim2.new(1, -8, 1, -54), Position = UDim2.fromOffset(4, 50),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+	ScrollBarImageColor3 = Color3.fromRGB(130, 130, 134),
+	CanvasSize = UDim2.fromOffset(0, 1900), ScrollingDirection = Enum.ScrollingDirection.Y,
+	ZIndex = 12,
+}, panel)
+
+local cy = 6
+
+local function label(props)
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or Enum.Font.Gotham
+	props.TextSize = props.TextSize or 13
+	props.TextColor3 = props.TextColor3 or WHITE
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	props.TextYAlignment = Enum.TextYAlignment.Top
+	props.TextWrapped = true
+	props.ZIndex = 13
+	return new("TextLabel", props, scroll)
+end
+
+local function smallButton(text, x, y, w, color)
+	return new("TextButton", {
+		Size = UDim2.fromOffset(w, 32), Position = UDim2.fromOffset(x, y),
+		BackgroundColor3 = color, Text = text, Font = Enum.Font.GothamBold,
+		TextSize = 14, TextColor3 = WHITE, ZIndex = 13, BorderSizePixel = 0, AutoButtonColor = true,
+	}, scroll)
+end
+
+local function cmdRow(name, desc)
+	local f = new("Frame", {
+		Size = UDim2.new(1, -16, 0, 50), Position = UDim2.fromOffset(8, cy),
+		BackgroundColor3 = ROW_BG, BorderSizePixel = 0, ZIndex = 12,
+	}, scroll)
+	new("TextLabel", {
+		Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 3),
+		BackgroundTransparency = 1, Text = name, Font = Enum.Font.GothamMedium,
+		TextSize = 16, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13,
+	}, f)
+	new("TextLabel", {
+		Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 26),
+		BackgroundTransparency = 1, Text = desc, Font = Enum.Font.Gotham,
+		TextSize = 12, TextColor3 = DESC, TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 13,
+	}, f)
+	cy = cy + 56
+end
+
+local function sectionHeader(text)
+	local f = new("Frame", {
+		Size = UDim2.new(1, -16, 0, 34), Position = UDim2.fromOffset(8, cy),
+		BackgroundColor3 = Color3.fromRGB(34, 34, 36), BorderSizePixel = 0, ZIndex = 12,
+	}, scroll)
+	new("TextLabel", {
+		Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0),
+		BackgroundTransparency = 1, Text = text, Font = Enum.Font.GothamBold,
+		TextSize = 16, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13,
+	}, f)
+	cy = cy + 42
+end
+
+local function buildSwitch(x, y, initOn)
+	local track_ = new("Frame", {
+		Size = UDim2.fromOffset(60, 32), Position = UDim2.fromOffset(x, y),
+		BackgroundColor3 = initOn and Color3.fromRGB(40, 160, 70) or Color3.fromRGB(70, 70, 74),
+		BorderSizePixel = 0, ZIndex = 13,
+	}, scroll)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, track_)
+	local knob = new("Frame", {
+		Size = UDim2.fromOffset(26, 26), Position = initOn and UDim2.new(1, -29, 0, 3) or UDim2.new(0, 3, 0, 3),
+		BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 14,
+	}, track_)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", ZIndex = 15,
+	}, track_)
+	return {
+		frame = track_, knob = knob, btn = btn, on = initOn,
+		set = function(self, v)
+			self.on = v
+			self.frame.BackgroundColor3 = v and Color3.fromRGB(40, 160, 70) or Color3.fromRGB(70, 70, 74)
+			self.knob.Position = v and UDim2.new(1, -29, 0, 3) or UDim2.new(0, 3, 0, 3)
+		end,
+	}
+end
+
+local box = new("TextBox", {
+	Size = UDim2.new(1, -16, 0, 36), Position = UDim2.fromOffset(8, cy),
+	BackgroundColor3 = Color3.fromRGB(30, 30, 32), Text = "", ClearTextOnFocus = false,
+	PlaceholderText = "/Jail nome ou ME", PlaceholderColor3 = Color3.fromRGB(130, 130, 134),
+	Font = Enum.Font.Gotham, TextSize = 15, TextColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13,
+}, scroll)
+new("UIStroke", { Color = Color3.fromRGB(100, 100, 104), Thickness = 1.5 }, box)
+cy = cy + 42
+
+local runBtn = new("TextButton", {
+	Size = UDim2.new(1, -16, 0, 32), Position = UDim2.fromOffset(8, cy),
+	BackgroundColor3 = BTN, Text = "Executar", Font = Enum.Font.GothamBold,
+	TextSize = 14, TextColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13,
+}, scroll)
+cy = cy + 38
+
+local status = label({
+	Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, cy),
+	Text = "pronto.", TextColor3 = Color3.fromRGB(160, 255, 200),
+})
+cy = cy + 28
+
+cmdRow("/Jail <nome|ME>", "Congela o jogador (ou você) na minha visão.")
+cmdRow("/unjail <nome|ME|all>", "Descongela o jogador, você, ou todos.")
+cmdRow("/Antifling", "Liga/desliga. Funciona só em mim.")
+cmdRow("/esp", "Liga/desliga: funções, gun e ghost.")
+cmdRow("/kill <nome|murder|xerife>", "Fling no jogador escolhido.")
+cmdRow("/GGun", "Liga/desliga: gun dropada vem até mim.")
+cmdRow("/Dparticles", "Desativa os efeitos de partícula da faca (só pra você).")
+cmdRow("/Dparticles2", "Desativa as partículas do jogo (menos lag).")
+
+label({
+	Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, cy),
+	TextColor3 = DESC, TextSize = 12,
+	Text = "↓ arraste para baixo: Costumização, Gears, Death effects, Speed glitch, Beam customizer",
+})
+cy = cy + 26
+
+sectionHeader("Costumização🛠")
+cmdRow("/DShade", "Liga/desliga as sombras (menos lag).")
+cmdRow("/Skybox1", "Skybox tema Hello Kitty.")
+cmdRow("/Skybox2", "Skybox aurora boreal.")
+cmdRow("/Skybox3", "Força o céu todo cinza.")
+cmdRow("/SkyReset", "Volta o céu original.")
+cmdRow("/DReload", "Tira a animação de recarga da arma.")
+cmdRow("/broomF", "Voar de vassoura.")
+cmdRow("/SC", "Campo de visão esticado (botões abaixo).")
+
+local scPlusBtn = smallButton("+", 8, cy, 36, BTN)
+local scValLabel = label({
+	Size = UDim2.fromOffset(44, 32), Position = UDim2.fromOffset(48, cy + 8),
+	Font = Enum.Font.GothamBold, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Text = "50",
+})
+local scMinusBtn = smallButton("−", 94, cy, 36, BTN)
+local scApplyBtn = smallButton("Aplicar", 136, cy, 84, BTN)
+local scResetBtn = smallButton("Resetar", 226, cy, 88, RED)
+cy = cy + 44
+
+cmdRow("/fog", "Névoa preta, controle de distância (botões abaixo).")
+local fogPlusBtn = smallButton("+", 8, cy, 44, BTN)
+local fogLabel = label({
+	Size = UDim2.fromOffset(56, 32), Position = UDim2.fromOffset(56, cy + 8),
+	Font = Enum.Font.GothamBold, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Text = "1",
+})
+local fogMinusBtn = smallButton("−", 116, cy, 44, BTN)
+cy = cy + 44
+
+sectionHeader("Gears of CC📦 (hotbar: máx " .. MAX_ACTIVE_GEARS .. ")")
+
+local gearUI = {}
+for i, g in ipairs(GEARS) do
+	local col = (i - 1) % 3
+	local row = math.floor((i - 1) / 3)
+	local x = 8 + col * 104
+	local y = cy + row * 132
+	local key = g.id
+	local tile = new("TextButton", {
+		Size = UDim2.fromOffset(98, 98), Position = UDim2.fromOffset(x, y),
+		BackgroundColor3 = GEAR_GRAY, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 13,
+	}, scroll)
+	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, tile)
+	local img = new("ImageLabel", {
+		Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1,
+		Image = g.customDecal and "" or ("rbxthumb://type=Asset&id=" .. tostring(key) .. "&w=150&h=150"), ZIndex = 14,
+	}, tile)
+	if g.customDecal then
+		task.spawn(function() img.Image = resolveDecalImage(g.customDecal) end)
+	end
+	local gearIcon
+	if not g.noSettings then
+		gearIcon = new("TextButton", {
+			Size = UDim2.fromOffset(26, 26), Position = UDim2.fromOffset(68, 2),
+			BackgroundColor3 = Color3.fromRGB(20, 20, 20), Text = "⚙", Font = Enum.Font.SourceSansBold,
+			TextSize = 17, TextColor3 = WHITE, BorderSizePixel = 0, ZIndex = 15,
+		}, tile)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, gearIcon)
+	end
+	local cap = new("TextButton", {
+		Size = UDim2.fromOffset(92, 24), Position = UDim2.fromOffset(x + 3, y + 100),
+		BackgroundColor3 = GEAR_GRAY, Text = g.name, Font = Enum.Font.GothamMedium,
+		TextSize = 12, TextColor3 = WHITE, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 13,
+	}, scroll)
+	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, cap)
+	gearUI[key] = { tile = tile, cap = cap, gearIcon = gearIcon, img = img }
+end
+cy = cy + 132 + math.floor((#GEARS - 1) / 3) * 132
+
+sectionHeader("Death effects✨️")
+label({
+	Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, cy),
+	TextColor3 = DESC, TextSize = 12,
+	Text = "Ao ligar: xerife/herói que matar o assassino, ele fica paralisado num cubo de gelo (só na sua visão, 10s).",
+})
+cy = cy + 24
+local deTile = new("TextButton", {
+	Size = UDim2.fromOffset(98, 98), Position = UDim2.fromOffset(8, cy),
+	BackgroundColor3 = GEAR_GRAY, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 13,
+}, scroll)
+new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, deTile)
+local deImg = new("ImageLabel", {
+	Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1,
+	Image = "", ZIndex = 14,
+}, deTile)
+task.spawn(function() deImg.Image = resolveDecalImage(FROST_TEXTURE_ID) end)
+local deCap = new("TextButton", {
+	Size = UDim2.fromOffset(92, 24), Position = UDim2.fromOffset(11, cy + 100),
+	BackgroundColor3 = GEAR_GRAY, Text = "Frost", Font = Enum.Font.GothamMedium,
+	TextSize = 12, TextColor3 = WHITE, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 13,
+}, scroll)
+new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, deCap)
+cy = cy + 132
+
+sectionHeader("Speed glitch")
+cmdRow("/noclip", "Passar pela parede.")
+cmdRow("/fly", "Voar.")
+
+local glitchBtn = new("TextButton", {
+	Size = UDim2.new(1, -16, 0, 32), Position = UDim2.fromOffset(8, cy),
+	BackgroundColor3 = BTN, Text = "Ativar", Font = Enum.Font.GothamBold,
+	TextSize = 14, TextColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13,
+}, scroll)
+cy = cy + 38
+
+label({
+	Size = UDim2.fromOffset(84, 32), Position = UDim2.fromOffset(8, cy + 8), Text = "Velocidade",
+})
+local gPlusBtn = smallButton("+", 92, cy, 44, BTN)
+local gSpeedLabel = label({
+	Size = UDim2.fromOffset(56, 32), Position = UDim2.fromOffset(140, cy + 8),
+	Font = Enum.Font.GothamBold, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Text = "20",
+})
+local gMinusBtn = smallButton("−", 200, cy, 44, BTN)
+cy = cy + 38
+
+label({
+	Size = UDim2.new(1, -16, 0, 36), Position = UDim2.fromOffset(8, cy),
+	TextColor3 = DESC, TextSize = 12,
+	Text = "Só funciona andando pra trás e pulando. Só andar, ou pular andando pra frente, não ativa.",
+})
+cy = cy + 46
+
+----- Beam customizer: paleta sólida (sem gradiente) -----
+sectionHeader("Beam customizer🌈🔫 (Beta | em atualização)")
+label({
+	Size = UDim2.new(1, -16, 0, 34), Position = UDim2.fromOffset(8, cy),
+	TextColor3 = DESC, TextSize = 12,
+	Text = "Tenta recolorir o tiro (linha fina) da arma real do MM2/MMV. Pode não funcionar em todo jogo.",
+})
+cy = cy + 40
+
+local swatchUI = {}
+for i, col in ipairs(BEAM_PALETTE) do
+	local colIdx = (i - 1) % 3
+	local rowIdx = math.floor((i - 1) / 3)
+	local sx = 8 + colIdx * 96
+	local sy = cy + rowIdx * 96
+	local sw = new("TextButton", {
+		Size = UDim2.fromOffset(88, 88), Position = UDim2.fromOffset(sx, sy),
+		BackgroundColor3 = col, Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 13,
+	}, scroll)
+	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, sw)
+	swatchUI[i] = sw
+end
+cy = cy + 3 * 96 + 8
+
+local function switchRow(titleText, x, y, initOn)
+	label({ Size = UDim2.fromOffset(150, 30), Position = UDim2.fromOffset(x, y), TextSize = 22,
+		Font = Enum.Font.GothamBold, Text = titleText })
+	return buildSwitch(x, y + 34, initOn)
+end
+
+local tblackSwitch = switchRow("Tblack", 8, cy, false)
+local beamcSwitch = switchRow("BeamC", 8, cy + 90, false)
+local neonSwitch = switchRow("Neon", 8, cy + 180, true)
+cy = cy + 232
+
+label({
+	Size = UDim2.new(1, -16, 0, 90), Position = UDim2.fromOffset(8, cy),
+	TextColor3 = DESC, TextSize = 13,
+	Text = "Tip: Neon: Deixa o tiro mais brilhante.\nTip: Tblack: o tiro vira preto (fade-in) e some depois de 0,3s (fade-out).\nTip: BeamC: ativa/desativa o tiro customizado.",
+})
+cy = cy + 96
+
+label({
+	Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, cy),
+	TextColor3 = Color3.fromRGB(130, 130, 136), TextSize = 12, Text = "Mais comandos em breve!",
+})
+cy = cy + 30
+
+scroll.CanvasSize = UDim2.fromOffset(0, cy + 8)
+
+local function say(t, good)
+	status.Text = t
+	status.TextColor3 = good == false and Color3.fromRGB(255, 140, 140) or Color3.fromRGB(160, 255, 200)
+end
+
+----------------------------------------------------------------
+-- BEAM CUSTOMIZER lógica (sem gradiente/chroma)
+----------------------------------------------------------------
+local beamCustom = { on = false, color = BEAM_PALETTE[1], tblack = false, neon = true }
+local selectedSwatch = swatchUI[1]
+new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 4 }, selectedSwatch)
+
+for i, sw in ipairs(swatchUI) do
+	track(sw.MouseButton1Click:Connect(function()
+		beamCustom.color = BEAM_PALETTE[i]
+		local oldStroke = selectedSwatch:FindFirstChildOfClass("UIStroke")
+		if oldStroke then oldStroke:Destroy() end
+		selectedSwatch = sw
+		new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 4 }, sw)
+		say("Beam cor selecionada")
+	end))
+end
+
+track(tblackSwitch.btn.MouseButton1Click:Connect(function()
+	beamCustom.tblack = not beamCustom.tblack
+	tblackSwitch:set(beamCustom.tblack)
+end))
+track(beamcSwitch.btn.MouseButton1Click:Connect(function()
+	beamCustom.on = not beamCustom.on
+	beamcSwitch:set(beamCustom.on)
+end))
+track(neonSwitch.btn.MouseButton1Click:Connect(function()
+	beamCustom.neon = not beamCustom.neon
+	neonSwitch:set(beamCustom.neon)
+end))
+
+-- tiro fino e reto: reduz a largura do Beam, se o jogo usar Beam
+local function applyBeamCustomTo(obj)
+	if obj:IsA("Beam") then
+		obj.Color = ColorSequence.new(beamCustom.color)
+		pcall(function()
+			obj.Width0 = math.min(obj.Width0, 0.12)
+			obj.Width1 = math.min(obj.Width1, 0.12)
+		end)
+		if beamCustom.tblack then
+			task.delay(0.08, function()
+				if obj and obj.Parent then
+					local tw = TweenService:Create(obj, TweenInfo.new(0.1), { Color = ColorSequence.new(Color3.new(0, 0, 0)) })
+					tw:Play()
+					task.delay(0.3, function() pcall(function() obj.Transparency = NumberSequence.new(1) end) end)
+				end
+			end)
+		end
+	elseif obj:IsA("BasePart") then
+		obj.Color = beamCustom.color
+		if beamCustom.neon then pcall(function() obj.Material = Enum.Material.Neon end) end
+		if beamCustom.tblack then
+			task.delay(0.08, function()
+				if obj and obj.Parent then
+					local tw = TweenService:Create(obj, TweenInfo.new(0.1), { Color = Color3.new(0, 0, 0) })
+					tw:Play()
+					task.delay(0.3, function()
+						local tw2 = TweenService:Create(obj, TweenInfo.new(0.3), { Transparency = 1 })
+						pcall(function() tw2:Play() end)
+					end)
+				end
+			end)
+		end
+	end
+end
+
+local beamWatchUntil = 0
+track(workspace.DescendantAdded:Connect(function(obj)
+	if not beamCustom.on then return end
+	if os.clock() > beamWatchUntil then return end
+	if obj:IsA("Beam") or obj:IsA("Trail") or (obj:IsA("BasePart") and obj.Material == Enum.Material.Neon) then
+		task.defer(function() pcall(applyBeamCustomTo, obj) end)
+	end
+end))
+
+local function hookBeamWatch(char)
+	local tool = char:FindFirstChildWhichIsA("Tool")
+	if tool then
+		track(tool.Activated:Connect(function()
+			beamWatchUntil = os.clock() + 0.3
+		end))
+	end
+end
+track(lp.CharacterAdded:Connect(function(char)
+	char.ChildAdded:Connect(function(c) if c:IsA("Tool") then hookBeamWatch(char) end end)
+end))
+if lp.Character then hookBeamWatch(lp.Character) end
+
+----------------------------------------------------------------
+-- orb
+----------------------------------------------------------------
+local locked = false
+local drag = { on = false, moved = false, start = nil, orig = nil, t0 = 0, token = 0 }
+
+local function isPress(i)
+	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+end
+
+track(orb.InputBegan:Connect(function(i)
+	if not isPress(i) then return end
+	drag.on, drag.moved = true, false
+	drag.start, drag.orig, drag.t0 = i.Position, orb.Position, os.clock()
+	drag.token += 1
+	local tk = drag.token
+	task.delay(0.6, function()
+		if drag.on and not drag.moved and drag.token == tk then
+			locked = not locked
+			lockIcon.Visible = locked
+			drag.moved = true
+		end
+	end)
+end))
+
+track(UIS.InputChanged:Connect(function(i)
+	if not drag.on then return end
+	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	local d = i.Position - drag.start
+	if d.Magnitude > 8 then
+		if locked then return end
+		drag.moved = true
+		orb.Position = UDim2.new(drag.orig.X.Scale, drag.orig.X.Offset + d.X, drag.orig.Y.Scale, drag.orig.Y.Offset + d.Y)
+	end
+end))
+
+track(UIS.InputEnded:Connect(function(i)
+	if not isPress(i) or not drag.on then return end
+	drag.on = false
+	if not drag.moved and os.clock() - drag.t0 < 0.6 then
+		panel.Visible = not panel.Visible
+	end
+end))
+
+track(closeBtn.MouseButton1Click:Connect(function() panel.Visible = false end))
+
+----------------------------------------------------------------
+-- util
+----------------------------------------------------------------
+local function findPlayer(q)
+	q = q:lower()
+	if q == "" then return nil end
+	local best, startsWith, contains
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp then
+			local n, d = p.Name:lower(), p.DisplayName:lower()
+			if n == q or d == q then best = p break end
+			if not startsWith and (n:sub(1, #q) == q or d:sub(1, #q) == q) then startsWith = p end
+			if not contains and (n:find(q, 1, true) or d:find(q, 1, true)) then contains = p end
+		end
+	end
+	return best or startsWith or contains
+end
+
+local function rootOf(p)
+	return p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function isAlive(p)
+	local hum = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.Health > 0
+end
+
+local function hookStep(btn, delta, fn)
+	local held = false
+	track(btn.InputBegan:Connect(function(i)
+		if not isPress(i) then return end
+		held = true
+		fn(delta)
+		task.spawn(function()
+			task.wait(0.35)
+			while held do
+				fn(delta)
+				task.wait(0.06)
+			end
+		end)
+	end))
+	track(btn.InputEnded:Connect(function(i)
+		if isPress(i) then held = false end
+	end))
+	track(UIS.InputEnded:Connect(function(i)
+		if isPress(i) then held = false end
+	end))
+end
+
+----------------------------------------------------------------
+-- JAIL / BLOCO DE GELO
+----------------------------------------------------------------
+local jailed = {}
+local LID_H, BASE_H = 0.8, 0.6
+local ICE_COLOR = Color3.fromRGB(90, 170, 255)
+
+local function applyIceTexture(part)
+	for _, face in ipairs({ Enum.NormalId.Top, Enum.NormalId.Bottom, Enum.NormalId.Front,
+		Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right }) do
+		new("Texture", {
+			Texture = "rbxassetid://" .. ICE_WALL_TEXTURE, Face = face,
+			StudsPerTileU = 2, StudsPerTileV = 2, Transparency = 0.25,
+		}, part)
+	end
+end
+
+local function buildBlock(char, hrp, opts)
+	opts = opts or {}
+	local bbCF, bbSize = char:GetBoundingBox()
+	local rel = hrp.CFrame:ToObjectSpace(bbCF)
+	local inner = bbSize + Vector3.new(1.4, 0.4, 1.4)
+	local folder = new("Folder", { Name = "ProezaJail" }, workspace.CurrentCamera)
+
+	local baseTransp = opts.fadeIn and 1 or 0.55
+
+	local function part(name, size)
+		local p = new("Part", {
+			Name = name, Size = size, Anchored = true, CanCollide = false, CanTouch = false,
+			CanQuery = false, CastShadow = false, Material = Enum.Material.SmoothPlastic,
+			Color = ICE_COLOR, Transparency = baseTransp,
+		}, folder)
+		applyIceTexture(p)
+		return p
+	end
+
+	local glass = part("Glass", inner)
+	local lid = part("Lid", Vector3.new(inner.X + 0.3, LID_H, inner.Z + 0.3))
+	local base = part("Base", Vector3.new(inner.X + 0.3, BASE_H, inner.Z + 0.3))
+
+	local block = { folder = folder, glass = glass, lid = lid, base = base, rel = rel, half = inner.Y / 2 }
+
+	if opts.fadeIn then
+		for _, p in ipairs({ glass, lid, base }) do
+			TweenService:Create(p, TweenInfo.new(opts.fadeIn, Enum.EasingStyle.Linear), { Transparency = 0.55 }):Play()
+		end
+	end
+	if opts.life then
+		task.delay(opts.life, function()
+			pcall(function() folder:Destroy() end)
+		end)
+	end
+
+	return block
+end
+
+local function placeBlock(b, rootCF)
+	local cf = rootCF * b.rel
+	b.glass.CFrame = cf
+	b.lid.CFrame = cf * CFrame.new(0, b.half + LID_H / 2, 0)
+	b.base.CFrame = cf * CFrame.new(0, -(b.half + BASE_H / 2), 0)
+end
+
+local function setTracksSpeed(char, speed)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+			pcall(function() t:AdjustSpeed(speed) end)
+		end
+	end
+end
+
+local function release(p)
+	local j = jailed[p]
+	if not j then return end
+	jailed[p] = nil
+	if j.block and j.block.folder then pcall(function() j.block.folder:Destroy() end) end
+	if j.char and j.char.Parent then
+		local hrp = j.char:FindFirstChild("HumanoidRootPart")
+		if hrp then pcall(function() hrp.Anchored = false end) end
+		setTracksSpeed(j.char, 1)
+	end
+end
+
+track(RunService.Heartbeat:Connect(function()
+	for p, j in pairs(jailed) do
+		local char = p.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if not p.Parent or char ~= j.char or not hrp then
+			if j.block and j.block.folder then pcall(function() j.block.folder:Destroy() end) end
+			jailed[p] = nil
+		else
+			hrp.Anchored = true
+			hrp.CFrame = j.cf
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			setTracksSpeed(char, 0)
+			placeBlock(j.block, j.cf)
+		end
+	end
+end))
+
+----------------------------------------------------------------
+-- ANTIFLING
+----------------------------------------------------------------
+local antifling = false
+track(RunService.Stepped:Connect(function()
+	if not antifling then return end
+	local char = lp.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		if hrp.AssemblyLinearVelocity.Magnitude > 120 or hrp.AssemblyAngularVelocity.Magnitude > 40 then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp and p.Character then
+			for _, part in ipairs(p.Character:GetChildren()) do
+				if part:IsA("BasePart") then part.CanCollide = false end
+			end
+		end
+	end
+end))
+
+----------------------------------------------------------------
+-- ESTADO DA PARTIDA
+----------------------------------------------------------------
+local COLORS = {
+	murder = Color3.fromRGB(255, 50, 50), sheriff = Color3.fromRGB(60, 130, 255),
+	hero = Color3.fromRGB(255, 220, 40), innocent = Color3.fromRGB(60, 235, 110),
+}
+local LOBBY_GRAY = Color3.fromRGB(150, 150, 150)
+
+local origSheriff, lastGunHolder = nil, nil
+local lastGunTime = 0
+local gunDrops = {}
+local deathBoxes = {}
+
+local function isLobby()
+	return origSheriff == nil
+end
+
+local function toolKind(p)
+	local function scan(c)
+		if not c then return nil end
+		for _, t in ipairs(c:GetChildren()) do
+			if t:IsA("Tool") then
+				local n = t.Name:lower()
+				if n:find("knife") or n:find("faca") then return "murder" end
+				if n:find("gun") or n:find("revolver") or n:find("pistol") then return "gun" end
+			end
+		end
+		return nil
+	end
+	return scan(p.Character) or scan(p:FindFirstChildOfClass("Backpack"))
+end
+
+local function roleOf(p)
+	local k = toolKind(p)
+	if k == "murder" then return "murder" end
+	if k == "gun" then return (p == origSheriff) and "sheriff" or "hero" end
+	return "innocent"
+end
+
+local function roleColorOf(p)
+	if isLobby() then return LOBBY_GRAY end
+	return COLORS[roleOf(p)]
+end
+
+local function findByRole(role)
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp and roleOf(p) == role then return p end
+	end
+	return nil
+end
+
+local function isGunDrop(o)
+	return (o:IsA("BasePart") or o:IsA("Model")) and o.Name:lower():find("gundrop") ~= nil
+end
+
+local function addDrop(o)
+	if gunDrops[o] or not isGunDrop(o) then return end
+	gunDrops[o] = (lastGunHolder ~= nil and lastGunHolder == origSheriff) and COLORS.sheriff or COLORS.hero
+end
+
+pcall(function()
+	for _, o in ipairs(workspace:GetDescendants()) do addDrop(o) end
+end)
+track(workspace.DescendantAdded:Connect(function(o) pcall(addDrop, o) end))
+
+local function clearDeathBoxes()
+	for p, b in pairs(deathBoxes) do
+		if b and b.folder then pcall(function() b.folder:Destroy() end) end
+	end
+	deathBoxes = {}
+end
+
+local function updateState()
+	local holder
+	for _, p in ipairs(Players:GetPlayers()) do
+		if toolKind(p) == "gun" then holder = p break end
+	end
+	if holder then
+		lastGunTime = os.clock()
+		lastGunHolder = holder
+		if not origSheriff or not origSheriff.Parent then
+			origSheriff = holder
+		elseif holder ~= origSheriff and isAlive(origSheriff) then
+			origSheriff = holder
+			clearDeathBoxes()
+		end
+	elseif os.clock() - lastGunTime > 10 and next(gunDrops) == nil then
+		origSheriff, lastGunHolder = nil, nil
+	end
+	for d in pairs(gunDrops) do
+		if not d:IsDescendantOf(workspace) then gunDrops[d] = nil end
+	end
+end
+
+----------------------------------------------------------------
+-- ESP
+----------------------------------------------------------------
+local espOn = false
+local highlights, ghostBoxes, dropHL = {}, {}, {}
+
+local function destroyIn(t, key)
+	if t[key] then pcall(function() t[key]:Destroy() end) t[key] = nil end
+end
+
+local function clearEsp()
+	for k in pairs(highlights) do destroyIn(highlights, k) end
+	for k in pairs(ghostBoxes) do destroyIn(ghostBoxes, k) end
+	for k in pairs(dropHL) do destroyIn(dropHL, k) end
+end
+
+local function isGhost(char)
+	local head = char:FindFirstChild("Head")
+	return head ~= nil and head:IsA("BasePart") and head.Transparency >= 0.9
+end
+
+local function renderEsp()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp then
+			local char = p.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local c = roleColorOf(p)
+
+			if jailed[p] then
+				destroyIn(highlights, p)
+				destroyIn(ghostBoxes, p)
+				local block = jailed[p].block
+				if block and block.glass then
+					block.glass.Color = c
+					block.lid.Color = c
+					block.base.Color = c
+				end
+			elseif char and hrp and isAlive(p) then
+				local h = highlights[p]
+				if not h or not h.Parent or h.Adornee ~= char then
+					destroyIn(highlights, p)
+					h = new("Highlight", {
+						Adornee = char, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+						FillTransparency = 0.45, OutlineTransparency = 0,
+					}, gui)
+					highlights[p] = h
+				end
+				h.FillColor, h.OutlineColor = c, c
+
+				if isGhost(char) then
+					local b = ghostBoxes[p]
+					if not b or not b.Parent or b.Adornee ~= hrp then
+						destroyIn(ghostBoxes, p)
+						b = new("BoxHandleAdornment", {
+							Adornee = hrp, Size = Vector3.new(4.5, 6, 2.5), AlwaysOnTop = true,
+							ZIndex = 1, Transparency = 0.55,
+						}, gui)
+						ghostBoxes[p] = b
+					end
+					b.Color3 = c
+				else
+					destroyIn(ghostBoxes, p)
+				end
+			else
+				destroyIn(highlights, p)
+				destroyIn(ghostBoxes, p)
+			end
+		end
+	end
+	for d, c in pairs(gunDrops) do
+		local h = dropHL[d]
+		if not h or not h.Parent then
+			destroyIn(dropHL, d)
+			h = new("Highlight", {
+				Adornee = d, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+				FillTransparency = 0.3, OutlineTransparency = 0,
+			}, gui)
+			dropHL[d] = h
+		end
+		h.FillColor, h.OutlineColor = c, c
+	end
+	for d in pairs(dropHL) do
+		if not gunDrops[d] then destroyIn(dropHL, d) end
+	end
+end
+
+----------------------------------------------------------------
+-- KILL
+----------------------------------------------------------------
+local flinging = false
+local function voidFling(target)
+	if flinging or not rootOf(target) then return false end
+	flinging = true
+	task.spawn(function()
+		pcall(function()
+			local t0 = os.clock()
+			local startPos = rootOf(target).Position
+			local voidY = workspace.FallenPartsDestroyHeight + 50
+			local curHrp, home = nil, nil
+			while os.clock() - t0 < 8 do
+				local th = rootOf(target)
+				if not th or not isAlive(target) then break end
+				if th.Position.Y < voidY or (th.Position - startPos).Magnitude > 4000 then break end
+				local hrp = rootOf(lp)
+				if hrp and isAlive(lp) then
+					if hrp ~= curHrp then curHrp, home = hrp, hrp.CFrame end
+					hrp.CFrame = th.CFrame
+					hrp.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7)
+					hrp.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8)
+				end
+				RunService.Heartbeat:Wait()
+			end
+			local hrp = rootOf(lp)
+			if hrp and isAlive(lp) then
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				if hrp == curHrp and home then hrp.CFrame = home end
+			end
+		end)
+		flinging = false
+	end)
+	return true
+end
+
+----------------------------------------------------------------
+-- GGUN
+----------------------------------------------------------------
+local ggun = false
+local function pullGun()
+	local hrp = rootOf(lp)
+	if not hrp then return end
+	for d in pairs(gunDrops) do
+		pcall(function()
+			local part = d
+			if d:IsA("Model") then
+				d:PivotTo(hrp.CFrame)
+				part = d.PrimaryPart or d:FindFirstChildWhichIsA("BasePart", true)
+			else
+				d.CFrame = hrp.CFrame
+			end
+			if part and firetouchinterest then
+				firetouchinterest(hrp, part, 0)
+				firetouchinterest(hrp, part, 1)
+			end
+		end)
+	end
+end
+
+----------------------------------------------------------------
+-- COSTUMIZAÇÃO
+----------------------------------------------------------------
+local shadowsOff = false
+local origShadows = Lighting.GlobalShadows
+local function toggleShadows()
+	shadowsOff = not shadowsOff
+	Lighting.GlobalShadows = not shadowsOff and origShadows or false
+	return shadowsOff
+end
+
+local skyAdded, skyHidden = {}, {}
+local skyOrig = nil
+local domeConn, domePart = nil, nil
+
+local function domeStop()
+	if domeConn then domeConn:Disconnect() domeConn = nil end
+	if domePart then pcall(function() domePart:Destroy() end) domePart = nil end
+end
+
+local function skyReset()
+	domeStop()
+	for _, o in ipairs(skyAdded) do pcall(function() o:Destroy() end) end
+	skyAdded = {}
+	for _, o in ipairs(skyHidden) do pcall(function() o.Parent = Lighting end) end
+	skyHidden = {}
+	if skyOrig then
+		pcall(function()
+			Lighting.ClockTime = skyOrig.clock
+			Lighting.Ambient = skyOrig.ambient
+			Lighting.OutdoorAmbient = skyOrig.outdoor
+		end)
+		skyOrig = nil
+	end
+end
+
+local function applySky(key)
+	local th = SKY_THEMES[key]
+	if not th then return false end
+	skyReset()
+	skyOrig = { clock = Lighting.ClockTime, ambient = Lighting.Ambient, outdoor = Lighting.OutdoorAmbient }
+	for _, c in ipairs(Lighting:GetChildren()) do
+		if c:IsA("Sky") or c:IsA("Atmosphere") then
+			table.insert(skyHidden, c)
+			c.Parent = nil
+		end
+	end
+	local sky = new("Sky", { Name = "ProezaSky", StarCount = th.stars }, Lighting)
+	local ids = th.ids
+	sky.SkyboxBk, sky.SkyboxDn, sky.SkyboxFt = ids.Bk, ids.Dn, ids.Ft
+	sky.SkyboxLf, sky.SkyboxRt, sky.SkyboxUp = ids.Lf, ids.Rt, ids.Up
+	table.insert(skyAdded, sky)
+	table.insert(skyAdded, new("Atmosphere", {
+		Name = "ProezaAtm", Color = th.atmColor, Decay = th.atmDecay, Density = th.density,
+		Offset = 0.25, Glare = 0, Haze = th.haze,
+	}, Lighting))
+	table.insert(skyAdded, new("ColorCorrectionEffect", {
+		Name = "ProezaCC", TintColor = th.tint, Saturation = 0.15,
+	}, Lighting))
+	Lighting.ClockTime = th.clock
+	Lighting.Ambient = th.ambient
+	Lighting.OutdoorAmbient = th.ambient
+	return true
+end
+
+local function applyGraySky()
+	skyReset()
+	local g = math.clamp(GRAY_LEVEL, 0, 255)
+	local cam = workspace.CurrentCamera
+	local part = new("Part", {
+		Name = "ProezaDome", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+		CastShadow = false, Size = Vector3.new(1, 1, 1), Material = Enum.Material.Neon,
+		Color = Color3.fromRGB(g, g, g), Reflectance = 0,
+	}, cam)
+	new("SpecialMesh", { MeshType = Enum.MeshType.Sphere, Scale = Vector3.new(-3600, 3600, 3600) }, part)
+	domePart = part
+	domeConn = RunService.RenderStepped:Connect(function()
+		local c = workspace.CurrentCamera
+		if c and domePart then
+			if domePart.Parent ~= c then domePart.Parent = c end
+			domePart.CFrame = CFrame.new(c.CFrame.Position)
+		end
+	end)
+	return true
+end
+
+local stretchVal = 50
+local baseFOV = nil
+
+local function setStretchVal(n)
+	stretchVal = math.clamp(math.floor(n), 0, 100)
+	scValLabel.Text = tostring(stretchVal)
+end
+
+local function stretchReset()
+	local cam = workspace.CurrentCamera
+	if cam and baseFOV then cam.FieldOfView = baseFOV end
+	baseFOV = nil
+end
+
+local function stretchApply()
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	if not baseFOV then baseFOV = cam.FieldOfView end
+	cam.FieldOfView = math.clamp(baseFOV + stretchVal * 0.6, 1, 120)
+end
+
+hookStep(scPlusBtn, 1, function(d) setStretchVal(stretchVal + d) end)
+hookStep(scMinusBtn, -1, function(d) setStretchVal(stretchVal + d) end)
+track(scApplyBtn.MouseButton1Click:Connect(function()
+	stretchApply()
+	say("FOV esticado: " .. stretchVal)
+end))
+track(scResetBtn.MouseButton1Click:Connect(function()
+	stretchReset()
+	say("FOV normal")
+end))
+
+local fogVal = 1
+local fogOrig = nil
+
+local function setFogVal(n)
+	fogVal = math.clamp(math.floor(n), 1, 100)
+	fogLabel.Text = tostring(fogVal)
+	if fogOrig then
+		Lighting.FogColor = Color3.new(0, 0, 0)
+		Lighting.FogStart = 0
+		Lighting.FogEnd = math.clamp(1000 - fogVal * 9.8, 10, 1000)
+	end
+end
+
+local function fogToggle()
+	if fogOrig then
+		Lighting.FogColor = fogOrig.color
+		Lighting.FogStart = fogOrig.start
+		Lighting.FogEnd = fogOrig["end"]
+		fogOrig = nil
+		return false
+	else
+		fogOrig = { color = Lighting.FogColor, start = Lighting.FogStart, ["end"] = Lighting.FogEnd }
+		setFogVal(fogVal)
+		return true
+	end
+end
+
+hookStep(fogPlusBtn, 1, function(d) setFogVal(fogVal + d) end)
+hookStep(fogMinusBtn, -1, function(d) setFogVal(fogVal + d) end)
+
+local noReload = false
+local reloadConn = nil
+
+local function isReloadTrack(t)
+	local names = { (t.Name or ""):lower() }
+	if t.Animation then table.insert(names, (t.Animation.Name or ""):lower()) end
+	for _, n in ipairs(names) do
+		for _, pat in ipairs(RELOAD_PATTERNS) do
+			if n:find(pat, 1, true) then return true end
+		end
+	end
+	return false
+end
+
+local function hookChar(char)
+	if reloadConn then reloadConn:Disconnect() reloadConn = nil end
+	task.spawn(function()
+		local hum = char:WaitForChild("Humanoid", 5)
+		local animator = hum and (hum:FindFirstChildOfClass("Animator") or hum:WaitForChild("Animator", 5))
+		if not animator or lp.Character ~= char then return end
+		reloadConn = animator.AnimationPlayed:Connect(function(t)
+			if noReload and isReloadTrack(t) then pcall(function() t:Stop(0) end) end
+		end)
+	end)
+end
+if lp.Character then hookChar(lp.Character) end
+track(lp.CharacterAdded:Connect(hookChar))
+
+local reloadExternal, reloadBusy = false, false
+local function runDReload()
+	if reloadExternal or noReload then say("DReload já ativo") return end
+	if reloadBusy then return end
+	reloadBusy = true
+	say("DReload: carregando...")
+	task.spawn(function()
+		local ok = pcall(function() loadstring(game:HttpGet(DRELOAD_URL))() end)
+		if ok then reloadExternal = true say("DReload ativo (script externo)")
+		else noReload = true say("script externo falhou; bloqueio interno ligado", false) end
+		reloadBusy = false
+	end)
+end
+
+local broomLoaded, broomBusy = false, false
+local function runBroom()
+	if broomLoaded then say("broomF já ativo") return end
+	if broomBusy then return end
+	broomBusy = true
+	say("broomF: carregando...")
+	task.spawn(function()
+		local ok, err = pcall(function() loadstring(game:HttpGet(BROOM_URL))() end)
+		if ok then broomLoaded = true say("broomF ativo")
+		else say("broomF falhou: " .. tostring(err):sub(1, 60), false) end
+		broomBusy = false
+	end)
+end
+
+----------------------------------------------------------------
+-- DPARTICLES: faca (1) ou tudo (2), menos partículas do próprio script
+----------------------------------------------------------------
+local dparticlesOn = false
+local dparticles2On = false
+local particleOrig = {}
+local ourParticles = setmetatable({}, { __mode = "k" })
+
+local function isKnifeParticle(inst)
+	local tool = inst:FindFirstAncestorWhichIsA("Tool")
+	if not tool then return false end
+	local n = tool.Name:lower()
+	return n:find("knife") ~= nil or n:find("faca") ~= nil
+end
+
+local function applyParticleState(pe)
+	if not pe or not pe.Parent then return end
+	if ourParticles[pe] then return end
+	if dparticles2On then
+		if particleOrig[pe] == nil then particleOrig[pe] = pe.Enabled end
+		pe.Enabled = false
+	elseif dparticlesOn and isKnifeParticle(pe) then
+		if particleOrig[pe] == nil then particleOrig[pe] = pe.Enabled end
+		pe.Enabled = false
+	elseif particleOrig[pe] ~= nil then
+		pe.Enabled = particleOrig[pe]
+		particleOrig[pe] = nil
+	end
+end
+
+local function refreshAllParticles()
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("ParticleEmitter") then pcall(applyParticleState, d) end
+	end
+end
+
+track(workspace.DescendantAdded:Connect(function(d)
+	if d:IsA("ParticleEmitter") and (dparticlesOn or dparticles2On) then
+		task.defer(function() pcall(applyParticleState, d) end)
+	end
+end))
+
+----------------------------------------------------------------
+-- DEATH EFFECTS: Frost
+----------------------------------------------------------------
+local deathEffectOn = false
+
+track(deTile.MouseButton1Click:Connect(function()
+	deathEffectOn = not deathEffectOn
+	local c = deathEffectOn and GEAR_GREEN or GEAR_GRAY
+	deTile.BackgroundColor3, deCap.BackgroundColor3 = c, c
+	if not deathEffectOn then clearDeathBoxes() end
+	say("Frost " .. (deathEffectOn and "ligado" or "desligado"))
+end))
+track(deCap.MouseButton1Click:Connect(function() deTile:Activate() end))
+
+local function hookDeathEffect(p)
+	local char = p.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	track(hum.Died:Connect(function()
+		if not deathEffectOn then return end
+		if roleOf(lp) ~= "sheriff" and roleOf(lp) ~= "hero" then return end
+		if roleOf(p) ~= "murder" then return end
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		if not hrp then return end
+		if deathBoxes[p] then pcall(function() deathBoxes[p].folder:Destroy() end) end
+
+		local anchored = {}
+		for _, part in ipairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				anchored[part] = part.Anchored
+				part.Anchored = true
+			end
+		end
+		task.delay(FROST_LIFE, function()
+			for part, v in pairs(anchored) do
+				if part.Parent then pcall(function() part.Anchored = v end) end
+			end
+		end)
+
+		local block = buildBlock(char, hrp, { fadeIn = FROST_FADE_IN, life = FROST_LIFE })
+		placeBlock(block, hrp.CFrame)
+		deathBoxes[p] = block
+	end))
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+	if p.Character then hookDeathEffect(p) end
+	track(p.CharacterAdded:Connect(function() task.wait(0.2) hookDeathEffect(p) end))
+end
+track(Players.PlayerAdded:Connect(function(p)
+	track(p.CharacterAdded:Connect(function() task.wait(0.2) hookDeathEffect(p) end))
+end))
+
+----------------------------------------------------------------
+-- GEARS OF CC (ativação + hotbar de 3 slots)
+----------------------------------------------------------------
+local gearTpl = {}
+local gearActive = {}
+local gearBusy = {}
+local gearOrder = {}
+
+local function stripScripts(tool)
+	for _, d in ipairs(tool:GetDescendants()) do
+		if d:IsA("BaseScript") then pcall(function() d:Destroy() end) end
+	end
+end
+
+local function getGearTemplate(id)
+	if gearTpl[id] then return gearTpl[id] end
+	local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+	if not ok or type(objs) ~= "table" then return nil end
+	local found
+	for _, o in ipairs(objs) do
+		if o:IsA("Tool") then found = o break end
+		local t = o:FindFirstChildWhichIsA("Tool", true)
+		if t then found = t break end
+	end
+	if found then gearTpl[id] = found end
+	return found
+end
+
+local function buildIceShotTool()
+	local tool = new("Tool", { Name = "IceShot", RequiresHandle = true, CanBeDropped = false, ToolTip = "IceShot" })
+	local handle = new("Part", {
+		Name = "Handle", Size = Vector3.new(0.6, 0.6, 3.2), Material = Enum.Material.SmoothPlastic,
+		Color = Color3.fromRGB(35, 35, 38), CanCollide = false, Massless = true,
+	}, tool)
+	new("SpecialMesh", { MeshType = Enum.MeshType.Brick }, handle)
+	local function fx(name, size, pos, color, mat)
+		local p = new("Part", {
+			Name = name, Size = size, Material = mat or Enum.Material.SmoothPlastic, Color = color,
+			CanCollide = false, Massless = true,
+		}, tool)
+		new("WeldConstraint", { Part0 = handle, Part1 = p }, p)
+		p.CFrame = handle.CFrame * CFrame.new(pos)
+		return p
+	end
+	fx("Barrel", Vector3.new(0.4, 0.4, 1.4), Vector3.new(0, 0.05, -2.2), Color3.fromRGB(20, 20, 22))
+	fx("BarrelGlow", Vector3.new(0.3, 0.3, 1.0), Vector3.new(0, 0.05, -2.2), Color3.fromRGB(80, 180, 255), Enum.Material.Neon)
+	fx("Scope", Vector3.new(0.35, 0.4, 0.9), Vector3.new(0.05, 0.35, -0.6), Color3.fromRGB(20, 20, 22))
+	fx("ScopeLens", Vector3.new(0.2, 0.2, 0.15), Vector3.new(0.05, 0.35, -1.0), Color3.fromRGB(60, 160, 255), Enum.Material.Neon)
+	fx("Grip", Vector3.new(0.45, 1.1, 0.5), Vector3.new(0, -0.7, 1.1), Color3.fromRGB(25, 25, 27))
+	fx("StripeL", Vector3.new(0.05, 0.08, 1.8), Vector3.new(0.31, 0, 0.3), Color3.fromRGB(60, 150, 255), Enum.Material.Neon)
+	fx("StripeR", Vector3.new(0.05, 0.08, 1.8), Vector3.new(-0.31, 0, 0.3), Color3.fromRGB(60, 150, 255), Enum.Material.Neon)
+	return tool
+end
+
+local function giveGear(key, equip)
+	if key == ICESHOT_KEY then
+		local bp = lp:FindFirstChildOfClass("Backpack") or lp:WaitForChild("Backpack", 3)
+		if not bp then return nil end
+		local tool = buildIceShotTool()
+		tool.Parent = bp
+		if equip then
+			local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+			if hum then pcall(function() hum:EquipTool(tool) end) end
+		end
+		return tool
+	end
+	local tpl = getGearTemplate(key)
+	if not tpl then return nil end
+	local bp = lp:FindFirstChildOfClass("Backpack") or lp:WaitForChild("Backpack", 3)
+	if not bp then return nil end
+	local tool = tpl:Clone()
+	stripScripts(tool)
+	tool.CanBeDropped = false
+	tool.Parent = bp
+	if equip then
+		local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+		if hum then pcall(function() hum:EquipTool(tool) end) end
+	end
+	return tool
+end
+
+local function setGearTile(key, on)
+	local ui = gearUI[key]
+	if not ui then return end
+	local c = on and GEAR_GREEN or GEAR_GRAY
+	ui.tile.BackgroundColor3 = c
+	ui.cap.BackgroundColor3 = c
+end
+
+----------------------------------------------------------------
+-- HOTBAR (3 slots)
+----------------------------------------------------------------
+local hotbarFrame = new("Frame", {
+	Name = "Hotbar", Size = UDim2.fromOffset(240, 76), Position = UDim2.new(0.5, -120, 1, -92),
+	BackgroundTransparency = 1, ZIndex = 50,
+}, gui)
+local hotbarSlots = {}
+for i = 1, MAX_ACTIVE_GEARS do
+	local slot = new("TextButton", {
+		Size = UDim2.fromOffset(70, 70), Position = UDim2.fromOffset((i - 1) * 78, 0),
+		BackgroundColor3 = Color3.fromRGB(60, 60, 64), BackgroundTransparency = 0.45,
+		Text = "", AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 51,
+	}, hotbarFrame)
+	new("UICorner", { CornerRadius = UDim.new(0, 10) }, slot)
+	local slotIcon = new("ImageLabel", {
+		Size = UDim2.new(1, -10, 1, -10), Position = UDim2.fromOffset(5, 5),
+		BackgroundTransparency = 1, Image = "", ZIndex = 52,
+	}, slot)
+	hotbarSlots[i] = { slot = slot, icon = slotIcon, key = nil }
+end
+
+local function hotbarRefresh()
+	for i = 1, MAX_ACTIVE_GEARS do
+		local hs = hotbarSlots[i]
+		local key = gearOrder[i]
+		hs.key = key
+		if key then
+			local src = gearUI[key] and gearUI[key].img
+			hs.icon.Image = src and src.Image or ""
+			hs.slot.BackgroundTransparency = 0.15
+		else
+			hs.icon.Image = ""
+			hs.slot.BackgroundTransparency = 0.45
+		end
+		local inHand = false
+		if key and gearState.id == key then inHand = true end
+		local existingStroke = hs.slot:FindFirstChildOfClass("UIStroke")
+		if inHand then
+			if not existingStroke then
+				new("UIStroke", { Color = Color3.fromRGB(60, 160, 255), Thickness = 3 }, hs.slot)
+			end
+		elseif existingStroke then
+			existingStroke:Destroy()
+		end
+	end
+end
+
+for i = 1, MAX_ACTIVE_GEARS do
+	track(hotbarSlots[i].slot.MouseButton1Click:Connect(function()
+		local key = hotbarSlots[i].key
+		if not key then return end
+		if key == ICESHOT_KEY then
+			gearUI[key].tile:Activate()
+			return
+		end
+		local tool = gearActive[key]
+		if not tool then return end
+		local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+		if hum then pcall(function() hum:EquipTool(tool) end) end
+	end))
+end
+
+local function toggleGear(key, name)
+	if gearBusy[key] then return end
+	gearBusy[key] = true
+	task.spawn(function()
+		if gearActive[key] or (key == ICESHOT_KEY and iceSelected) then
+			if key == ICESHOT_KEY then
+				iceSelected = false
+				setGearTile(key, false)
+				refreshIceBtnVisible()
+			else
+				pcall(function() gearActive[key]:Destroy() end)
+				gearActive[key] = nil
+				setGearTile(key, false)
+			end
+			for idx, k in ipairs(gearOrder) do
+				if k == key then table.remove(gearOrder, idx) break end
+			end
+			say(name .. " removido")
+			hotbarRefresh()
+		else
+			if #gearOrder >= MAX_ACTIVE_GEARS then
+				say("hotbar cheia (máx " .. MAX_ACTIVE_GEARS .. ")", false)
+				gearBusy[key] = false
+				return
+			end
+			say(name .. ": carregando...")
+			if key == ICESHOT_KEY then
+				iceSelected = true
+				setGearTile(key, true)
+				refreshIceBtnVisible()
+				table.insert(gearOrder, key)
+				say(name .. " selecionado")
+			else
+				local tool = giveGear(key, true)
+				if tool then
+					gearActive[key] = tool
+					setGearTile(key, true)
+					table.insert(gearOrder, key)
+					say(name .. " no inventário")
+				else
+					say(name .. ": falhou ao carregar", false)
+				end
+			end
+			hotbarRefresh()
+		end
+		gearBusy[key] = false
+	end)
+end
+
+----------------------------------------------------------------
+-- ICESHOT
+----------------------------------------------------------------
+local iceState = "ready" -- ready | armed | firing | cooldown
+local iceCountdown = 0
+local iceEquippedTool = nil
+
+local iceBtn = new("ImageButton", {
+	Name = "IceShotBtn", Size = UDim2.fromOffset(60, 60), Position = UDim2.new(1, -170, 1, -100),
+	BackgroundColor3 = Color3.fromRGB(28, 28, 30), BackgroundTransparency = 0.05,
+	Image = "", Visible = false, ZIndex = 50, AutoButtonColor = true,
+}, gui)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, iceBtn)
+new("UIStroke", { Color = Color3.fromRGB(80, 170, 255), Thickness = 2 }, iceBtn)
+task.spawn(function() iceBtn.Image = resolveDecalImage(ICESHOT_TEXTURE_ID) end)
+local iceBtnCount = new("TextLabel", {
+	Size = UDim2.fromOffset(60, 18), Position = UDim2.new(0, 0, 1, 2),
+	BackgroundTransparency = 1, Text = "", Font = Enum.Font.GothamBold, TextSize = 14,
+	TextColor3 = WHITE, TextStrokeTransparency = 0.3, ZIndex = 51,
+}, iceBtn)
+
+function refreshIceBtnVisible() iceBtn.Visible = iceSelected end
+
+track(gearUI[ICESHOT_KEY].tile.MouseButton1Click:Connect(function()
+	toggleGear(ICESHOT_KEY, "IceShot")
+end))
+track(gearUI[ICESHOT_KEY].cap.MouseButton1Click:Connect(function() gearUI[ICESHOT_KEY].tile:Activate() end))
+
+local shotSound = new("Sound", { SoundId = ICESHOT_SHOT_SOUND, Volume = 1 }, gui)
+local reloadSound = new("Sound", { SoundId = ICESHOT_RELOAD_SOUND, Volume = 1 }, gui)
+local gearSpeedSound = new("Sound", { SoundId = GEAR_SPEED_SOUND, Volume = 1 }, gui)
+local gearGravSound = new("Sound", { SoundId = GEAR_GRAV_SOUND, Volume = 1 }, gui)
+local hairdryerSound = HAIRDRYER_SOUND and new("Sound", { SoundId = HAIRDRYER_SOUND, Volume = 1, Looped = true }, gui) or nil
+
+local iceFrozen = {}
+local function iceFreeze(target)
+	if iceFrozen[target] then return end
+	iceFrozen[target] = true
+	local char = target.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then iceFrozen[target] = nil return end
+	jailed[target] = { cf = hrp.CFrame, char = char, block = buildBlock(char, hrp) }
+	task.delay(ICESHOT_FREEZE_TIME, function()
+		iceFrozen[target] = nil
+		release(target)
+	end)
+end
+
+local function flashBeam(origin, hitPos)
+	local dist = (hitPos - origin).Magnitude
+	if dist < 0.05 then return end
+	local beam = new("Part", {
+		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+		Material = Enum.Material.Neon, Color = Color3.fromRGB(60, 160, 255), Size = Vector3.new(0.18, 0.18, dist),
+	}, workspace)
+	beam.CFrame = CFrame.lookAt(origin, hitPos) * CFrame.new(0, 0, -dist / 2)
+
+	local toBlack = TweenService:Create(beam, TweenInfo.new(0.4, Enum.EasingStyle.Linear), { Color = Color3.new(0, 0, 0) })
+	toBlack:Play()
+	toBlack.Completed:Connect(function()
+		local shrink = TweenService:Create(beam, TweenInfo.new(0.5, Enum.EasingStyle.Linear),
+			{ Transparency = 1, Size = Vector3.new(0.02, 0.02, dist) })
+		shrink:Play()
+		shrink.Completed:Connect(function() pcall(function() beam:Destroy() end) end)
+	end)
+end
+
+local function getMuzzlePos(tool, offset)
+	local handle = tool and tool:FindFirstChild("Handle")
+	if not handle then return nil end
+	return (handle.CFrame * (offset or CFrame.new(0, 0.05, -2.7))).Position
+end
+
+local function getAimRay(screenPos)
+	local cam = workspace.CurrentCamera
+	if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
+		return cam.CFrame.Position, cam.CFrame.LookVector
+	end
+	local ray = cam:ViewportPointToRay(screenPos.X, screenPos.Y)
+	return ray.Origin, ray.Direction
+end
+
+local function iceFire(screenPos)
+	if iceState ~= "armed" or not iceEquippedTool then return end
+	iceState = "firing"
+	playLocalSound(shotSound)
+
+	local origin, direction = getAimRay(screenPos)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { lp.Character }
+	local result = workspace:Raycast(origin, direction.Unit * 500, params)
+	local hitPos = origin + direction.Unit * 500
+	if result then
+		hitPos = result.Position
+		local char = result.Instance:FindFirstAncestorOfClass("Model")
+		local plr = char and Players:GetPlayerFromCharacter(char)
+		if plr and plr ~= lp then
+			iceFreeze(plr)
+			say("IceShot: congelou " .. plr.Name)
+		else
+			say("IceShot: não acertou ninguém")
+		end
+	else
+		say("IceShot: não acertou ninguém")
+	end
+
+	local muzzle = getMuzzlePos(iceEquippedTool) or origin
+	flashBeam(muzzle, hitPos)
+
+	task.delay(ICESHOT_DESPAWN_DELAY, function()
+		if iceEquippedTool then pcall(function() iceEquippedTool:Destroy() end) iceEquippedTool = nil end
+		playLocalSound(reloadSound)
+		iceState = "cooldown"
+		iceCountdown = ICESHOT_COOLDOWN
+	end)
+end
+
+local function isOverGameUI(pos)
+	local ok, list = pcall(function() return playerGui:GetGuiObjectsAtPosition(pos.X, pos.Y) end)
+	if not ok or not list then return false end
+	for _, obj in ipairs(list) do
+		if not obj:IsDescendantOf(gui) then
+			if obj.Visible and (obj:IsA("GuiButton") or obj:IsA("ImageButton") or obj.Active) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local tapTrack = {}
+track(UIS.InputBegan:Connect(function(input, gameProcessed)
+	if iceState ~= "armed" then return end
+	local t = input.UserInputType
+	if t ~= Enum.UserInputType.Touch and t ~= Enum.UserInputType.MouseButton1 then return end
+	if gameProcessed then return end
+	local p = input.Position
+	if isOverGameUI(Vector2.new(p.X, p.Y)) then return end
+	tapTrack[input] = { pos = Vector2.new(p.X, p.Y), t = os.clock() }
+end))
+track(UIS.InputEnded:Connect(function(input)
+	local info = tapTrack[input]
+	if not info then return end
+	tapTrack[input] = nil
+	if iceState ~= "armed" then return end
+	local p = input.Position
+	if (Vector2.new(p.X, p.Y) - info.pos).Magnitude < ICESHOT_TAP_DIST and os.clock() - info.t < ICESHOT_TAP_TIME then
+		if isOverGameUI(info.pos) then return end
+		iceFire(info.pos)
+	end
+end))
+
+track(iceBtn.MouseButton1Click:Connect(function()
+	if not iceSelected or iceState ~= "ready" then return end
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	local tool = giveGear(ICESHOT_KEY, true)
+	if not tool then say("falhou ao equipar o IceShot", false) return end
+	iceEquippedTool = tool
+	iceState = "armed"
+	iceCountdown = ICESHOT_ARM_TIME
+	say("IceShot armado: clique rápido em até " .. ICESHOT_ARM_TIME .. "s")
+end))
+
+task.spawn(function()
+	while gui.Parent do
+		task.wait(1)
+		if iceState == "armed" then
+			iceCountdown -= 1
+			iceBtnCount.Text = tostring(math.max(iceCountdown, 0))
+			if iceCountdown <= 0 then
+				if iceEquippedTool then pcall(function() iceEquippedTool:Destroy() end) iceEquippedTool = nil end
+				iceState = "cooldown"
+				iceCountdown = ICESHOT_COOLDOWN
+			end
+		elseif iceState == "cooldown" then
+			iceCountdown -= 1
+			iceBtnCount.Text = tostring(math.max(iceCountdown, 0))
+			if iceCountdown <= 0 then
+				iceState = "ready"
+				iceBtnCount.Text = ""
+			end
+		end
+		refreshIceBtnVisible()
+	end
+end)
+
+----------------------------------------------------------------
+-- HAIRDRYER
+----------------------------------------------------------------
+local hairdryerHolding = false
+
+local function hairdryerVisualBall(muzzlePos, dir)
+	local isBlue = math.random() < 0.3
+	local ball = new("Part", {
+		Shape = Enum.PartType.Ball, Size = Vector3.new(0.35, 0.35, 0.35), Material = Enum.Material.Neon,
+		Color = isBlue and Color3.fromRGB(140, 200, 255) or Color3.new(1, 1, 1),
+		Transparency = 0.2,
+		Anchored = false, CanCollide = false, CanTouch = false, CanQuery = false, CastShadow = false,
+	}, workspace)
+	ball.CFrame = CFrame.new(muzzlePos)
+	ball.AssemblyLinearVelocity = dir.Unit * 26
+	Debris:AddItem(ball, HAIRDRYER_BALL_LIFE)
+	TweenService:Create(ball, TweenInfo.new(HAIRDRYER_BALL_LIFE, Enum.EasingStyle.Linear), { Transparency = 1 }):Play()
+end
+
+local function hairdryerPush(origin, dir)
+	dir = dir.Unit
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp then
+			local hrp = rootOf(p)
+			if hrp and isAlive(p) then
+				local to = hrp.Position - origin
+				local dist = to.Magnitude
+				if dist > 0.5 and dist <= HAIRDRYER_PUSH_RADIUS then
+					local dot = to.Unit:Dot(dir)
+					if dot >= HAIRDRYER_CONE_DOT then
+						local strength = HAIRDRYER_PUSH_FORCE * (1 - dist / HAIRDRYER_PUSH_RADIUS)
+						hrp.AssemblyLinearVelocity = hrp.AssemblyLinearVelocity + to.Unit * strength
+					end
+				end
+			end
+		end
+	end
+end
+
+local function hairdryerStep(screenPos)
+	local tool = gearActive[HAIRDRYER_KEY]
+	if not tool or tool.Parent ~= lp.Character then return end
+	local origin, direction = getAimRay(screenPos)
+	local muzzle = getMuzzlePos(tool, CFrame.new(0, 0, -2)) or origin
+	hairdryerVisualBall(muzzle, direction)
+	hairdryerPush(muzzle, direction)
+end
+
+local hairdryerHoldPos = nil
+track(UIS.InputBegan:Connect(function(input, gameProcessed)
+	local tool = gearActive[HAIRDRYER_KEY]
+	if not tool or tool.Parent ~= lp.Character then return end
+	local t = input.UserInputType
+	if t ~= Enum.UserInputType.Touch and t ~= Enum.UserInputType.MouseButton1 then return end
+	if gameProcessed then return end
+	local p = Vector2.new(input.Position.X, input.Position.Y)
+	if isOverGameUI(p) then return end
+	hairdryerHoldPos = p
+	hairdryerHolding = true
+	if hairdryerSound then playLocalSound(hairdryerSound) end
+end))
+track(UIS.InputChanged:Connect(function(input)
+	if not hairdryerHolding then return end
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement then
+		hairdryerHoldPos = Vector2.new(input.Position.X, input.Position.Y)
+	end
+end))
+track(UIS.InputEnded:Connect(function(input)
+	local t = input.UserInputType
+	if t ~= Enum.UserInputType.Touch and t ~= Enum.UserInputType.MouseButton1 then return end
+	if not hairdryerHolding then return end
+	hairdryerHolding = false
+	if hairdryerSound then pcall(function() hairdryerSound:Stop() end) end
+end))
+
+track(RunService.Heartbeat:Connect(function()
+	if hairdryerHolding and hairdryerHoldPos then
+		hairdryerStep(hairdryerHoldPos)
+	end
+end))
+
+for _, g in ipairs(GEARS) do
+	if g.id ~= ICESHOT_KEY then
+		local ui = gearUI[g.id]
+		track(ui.tile.MouseButton1Click:Connect(function() toggleGear(g.id, g.name) end))
+		track(ui.cap.MouseButton1Click:Connect(function() toggleGear(g.id, g.name) end))
+	end
+end
+
+track(lp.CharacterAdded:Connect(function()
+	task.spawn(function()
+		task.wait(1.5)
+		for _, g in ipairs(GEARS) do
+			if g.id ~= ICESHOT_KEY and gearActive[g.id] then
+				local t = giveGear(g.id, false)
+				gearActive[g.id] = t
+				if not t then setGearTile(g.id, false) end
+			end
+		end
+		hotbarRefresh()
+	end)
+end))
+
+----------------------------------------------------------------
+-- EFEITOS: speed coil, gravity coil, rainbown carpet
+----------------------------------------------------------------
+local GEAR_SPEED, GEAR_GRAV, GEAR_CARPET = 99119158, 16688968, 225921000
+local gearCfg = { speed = 10, jump = 10, grav = 1, carpet = 1 }
+local gearState = { id = nil }
+local carpet = { flying = false }
+local flyOn = false
+
+local settingsFrames = {}
+local settingsOpenId = nil
+
+local function closeSettings(showPanel)
+	if settingsOpenId and settingsFrames[settingsOpenId] then
+		settingsFrames[settingsOpenId].Visible = false
+	end
+	settingsOpenId = nil
+	if showPanel then panel.Visible = true end
+end
+
+local function buildSettings(title, items)
+	local h = 54 + #items * 60 + 8
+	local f = new("Frame", {
+		Size = UDim2.fromOffset(330, h), Position = UDim2.new(0.5, -165, 0.5, -h / 2),
+		BackgroundColor3 = Color3.fromRGB(48, 48, 50), BorderSizePixel = 0, Visible = false,
+		Active = true, ZIndex = 40,
+	}, gui)
+	new("UIStroke", { Color = Color3.fromRGB(22, 22, 24), Thickness = 2 }, f)
+	local bar = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = Color3.fromRGB(38, 38, 40),
+		BorderSizePixel = 0, ZIndex = 41,
+	}, f)
+	new("TextLabel", {
+		Size = UDim2.new(1, -60, 1, 0), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1,
+		Text = title, Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = WHITE,
+		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42,
+	}, bar)
+	local x = new("TextButton", {
+		Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -42, 0, 6),
+		BackgroundColor3 = RED, Text = "X", Font = Enum.Font.GothamBlack,
+		TextSize = 20, TextColor3 = WHITE, TextStrokeTransparency = 0, ZIndex = 43,
+	}, f)
+	new("UIStroke", { Color = Color3.fromRGB(110, 35, 35), Thickness = 2 }, x)
+	track(x.MouseButton1Click:Connect(function() closeSettings(true) end))
+	for i, it in ipairs(items) do
+		local row = new("Frame", {
+			Size = UDim2.new(1, -16, 0, 52), Position = UDim2.fromOffset(8, 54 + (i - 1) * 60),
+			BackgroundColor3 = ROW_BG, BorderSizePixel = 0, ZIndex = 41,
+		}, f)
+		new("TextLabel", {
+			Size = UDim2.fromOffset(160, 52), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1,
+			Text = it.label, Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = WHITE,
+			TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, ZIndex = 42,
+		}, row)
+		local function mk(text, x0)
+			return new("TextButton", {
+				Size = UDim2.fromOffset(36, 32), Position = UDim2.fromOffset(x0, 10),
+				BackgroundColor3 = BTN, Text = text, Font = Enum.Font.GothamBold, TextSize = 16,
+				TextColor3 = WHITE, BorderSizePixel = 0, ZIndex = 42,
+			}, row)
+		end
+		local plus = mk("+", 176)
+		local val = new("TextLabel", {
+			Size = UDim2.fromOffset(44, 32), Position = UDim2.fromOffset(216, 10), BackgroundTransparency = 1,
+			Text = tostring(it.get()), Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = WHITE, ZIndex = 42,
+		}, row)
+		local minus = mk("−", 264)
+		local function bump(d)
+			it.set(math.clamp(it.get() + d, it.min, it.max))
+			val.Text = tostring(it.get())
+		end
+		hookStep(plus, 1, bump)
+		hookStep(minus, -1, bump)
+	end
+	return f
+end
+
+settingsFrames[GEAR_SPEED] = buildSettings("Speed coil ⚙", {
+	{ label = "Velocidade (1-50)", min = 1, max = 50,
+		get = function() return gearCfg.speed end, set = function(v) gearCfg.speed = v end },
+})
+settingsFrames[GEAR_GRAV] = buildSettings("Gravity coil ⚙", {
+	{ label = "Altura do pulo (1-20)", min = 1, max = 20,
+		get = function() return gearCfg.jump end, set = function(v) gearCfg.jump = v end },
+	{ label = "Gravidade (1-5)", min = 1, max = 5,
+		get = function() return gearCfg.grav end, set = function(v) gearCfg.grav = v end },
+})
+settingsFrames[GEAR_CARPET] = buildSettings("Rainbown carpet ⚙", {
+	{ label = "Velocidade (1-5)", min = 1, max = 5,
+		get = function() return gearCfg.carpet end, set = function(v) gearCfg.carpet = v end },
+})
+
+for _, g in ipairs(GEARS) do
+	if settingsFrames[g.id] then
+		local ui = gearUI[g.id]
+		track(ui.gearIcon.MouseButton1Click:Connect(function()
+			if settingsOpenId then closeSettings(false) end
+			panel.Visible = false
+			settingsFrames[g.id].Visible = true
+			settingsOpenId = g.id
+		end))
+	end
+end
+
+local RAINBOW = ColorSequence.new({
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 60, 60)),
+	ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 160, 40)),
+	ColorSequenceKeypoint.new(0.40, Color3.fromRGB(255, 240, 60)),
+	ColorSequenceKeypoint.new(0.60, Color3.fromRGB(70, 220, 90)),
+	ColorSequenceKeypoint.new(0.80, Color3.fromRGB(70, 140, 255)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(170, 80, 255)),
+})
+local TRAIL_FADE = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1),
+})
+
+local controlsModule = nil
+local function getControls()
+	if controlsModule then return controlsModule end
+	local ok, c = pcall(function()
+		return require(lp:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 3)):GetControls()
+	end)
+	if ok then controlsModule = c end
+	return controlsModule
+end
+
+local function carpetStop()
+	if not carpet.flying then return end
+	carpet.flying = false
+	for _, k in ipairs({ "lv", "al", "att" }) do
+		if carpet[k] then pcall(function() carpet[k]:Destroy() end) carpet[k] = nil end
+	end
+	local tr, a0, a1 = carpet.trail, carpet.t0, carpet.t1
+	carpet.trail, carpet.t0, carpet.t1 = nil, nil, nil
+	if tr then pcall(function() tr.Enabled = false end) end
+	task.delay(0.7, function()
+		for _, o in ipairs({ tr, a0, a1 }) do if o then pcall(function() o:Destroy() end) end end
+	end)
+	if carpet.weld then pcall(function() carpet.weld:Destroy() end) carpet.weld = nil end
+	if carpet.grip then pcall(function() carpet.grip.Enabled = true end) carpet.grip = nil end
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if hum then pcall(function() hum.Sit = false end) end
+end
+
+local function carpetStart()
+	if carpet.flying then return end
+	if flyOn then say("desligue o /fly antes", false) return end
+	local hrp = rootOf(lp)
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	local tool = gearActive[GEAR_CARPET]
+	if not hrp or not hum or not tool then return end
+	carpet.att = new("Attachment", { Name = "ProezaCarpetAtt" }, hrp)
+	carpet.lv = new("LinearVelocity", {
+		Attachment0 = carpet.att, RelativeTo = Enum.ActuatorRelativeTo.World,
+		MaxForce = math.huge, VectorVelocity = Vector3.zero,
+	}, hrp)
+	carpet.al = new("AlignOrientation", {
+		Mode = Enum.OrientationAlignmentMode.OneAttachment, Attachment0 = carpet.att,
+		MaxTorque = math.huge, Responsiveness = 20, CFrame = hrp.CFrame,
+	}, hrp)
+	carpet.t0 = new("Attachment", { Name = "ProezaTrail0", Position = Vector3.new(-2.2, -2.5, 0) }, hrp)
+	carpet.t1 = new("Attachment", { Name = "ProezaTrail1", Position = Vector3.new(2.2, -2.5, 0) }, hrp)
+	carpet.trail = new("Trail", {
+		Attachment0 = carpet.t0, Attachment1 = carpet.t1, Lifetime = 0.5, MinLength = 0.05,
+		FaceCamera = true, LightEmission = 0.5, Color = RAINBOW, Transparency = TRAIL_FADE,
+		WidthScale = NumberSequence.new(1), Enabled = true,
+	}, hrp)
+	local handle = tool:FindFirstChild("Handle")
+	local grip = lp.Character:FindFirstChild("RightGrip", true)
+	if handle then
+		if grip then grip.Enabled = false end
+		pcall(function() handle.CanCollide = false handle.Massless = true end)
+		carpet.weld = new("Weld", { Part0 = hrp, Part1 = handle, C0 = CARPET_OFFSET * CARPET_ROT }, handle)
+		carpet.grip = grip
+	end
+	carpet.flying = true
+	hum.Sit = true
+	say("tapete: voando (toque na tela pra parar)")
+end
+
+local function carpetToggle()
+	if carpet.flying then carpetStop() say("tapete: parou") else carpetStart() end
+end
+
+local function carpetStep()
+	if not carpet.flying then return end
+	local hrp = rootOf(lp)
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 or not carpet.lv or carpet.lv.Parent ~= hrp then
+		carpetStop() return
+	end
+	hum.Sit = true
+	local cam = workspace.CurrentCamera
+	local cf = cam.CFrame
+	local move = Vector3.zero
+	local ctl = getControls()
+	if ctl then move = ctl:GetMoveVector()
+	else
+		local rel = cf:VectorToObjectSpace(hum.MoveDirection)
+		move = Vector3.new(rel.X, 0, rel.Z)
+	end
+	local up = (UIS:IsKeyDown(Enum.KeyCode.Space) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.LeftControl) and 1 or 0)
+	local speed = gearCfg.carpet * 20
+	carpet.lv.VectorVelocity = (cf.RightVector * move.X + cf.LookVector * (-move.Z)) * speed + Vector3.new(0, up * speed, 0)
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+	if look.Magnitude > 0.01 then carpet.al.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + look) end
+end
+
+local tapInputs = {}
+track(UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if gearState.id ~= GEAR_CARPET then return end
+	local t = input.UserInputType
+	if t ~= Enum.UserInputType.Touch and t ~= Enum.UserInputType.MouseButton1 then return end
+	tapInputs[input] = { pos = Vector2.new(input.Position.X, input.Position.Y), t = os.clock() }
+end))
+track(UIS.InputEnded:Connect(function(input)
+	local info = tapInputs[input]
+	if not info then return end
+	tapInputs[input] = nil
+	local p = input.Position
+	if (Vector2.new(p.X, p.Y) - info.pos).Magnitude < 14 and os.clock() - info.t < 0.4 then carpetToggle() end
+end))
+
+local function currentGearId()
+	local char = lp.Character
+	if not char then return nil end
+	for id, tool in pairs(gearActive) do
+		if tool and tool.Parent == char then return id end
+	end
+	return nil
+end
+
+local function gearExit()
+	local s = gearState
+	if s.id == GEAR_SPEED then
+		if s.hum and s.hum.Parent and s.baseWS then pcall(function() s.hum.WalkSpeed = s.baseWS end) end
+	elseif s.id == GEAR_GRAV then
+		pcall(function() workspace.Gravity = s.baseGravity end)
+		if s.hum and s.hum.Parent then
+			pcall(function() s.hum.JumpHeight = s.baseJH s.hum.JumpPower = s.baseJP end)
+		end
+	elseif s.id == GEAR_CARPET then
+		carpetStop()
+	end
+	gearState = { id = nil }
+	if settingsOpenId then closeSettings(true) end
+end
+
+local function gearEnter(id)
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	gearState = { id = id, hum = hum }
+	if id == GEAR_SPEED then
+		gearState.baseWS = hum.WalkSpeed
+		playLocalSound(gearSpeedSound)
+	elseif id == GEAR_GRAV then
+		gearState.baseGravity = workspace.Gravity
+		gearState.baseJH = hum.JumpHeight
+		gearState.baseJP = hum.JumpPower
+		gearState.useJP = hum.UseJumpPower
+		playLocalSound(gearGravSound)
+	end
+end
+
+track(RunService.Heartbeat:Connect(function()
+	local nowId = currentGearId()
+	if nowId ~= gearState.id and nowId ~= ICESHOT_KEY and nowId ~= HAIRDRYER_KEY then
+		gearExit()
+		if nowId then gearEnter(nowId) end
+	end
+	local s = gearState
+	if not s.id or not s.hum or not s.hum.Parent then return end
+	if s.id == GEAR_SPEED then
+		s.hum.WalkSpeed = s.baseWS + gearCfg.speed
+	elseif s.id == GEAR_GRAV then
+		local g = s.baseGravity * (0.2 * gearCfg.grav)
+		workspace.Gravity = g
+		if s.useJP then
+			local baseH = (s.baseJP * s.baseJP) / (2 * s.baseGravity)
+			s.hum.JumpPower = math.sqrt(2 * g * (baseH + gearCfg.jump))
+		else
+			s.hum.JumpHeight = s.baseJH + gearCfg.jump
+		end
+	elseif s.id == GEAR_CARPET then
+		carpetStep()
+	end
+end))
+
+task.spawn(function()
+	while gui.Parent do
+		hotbarRefresh()
+		task.wait(0.2)
+	end
+end)
+
+----------------------------------------------------------------
+-- SPEED GLITCH
+----------------------------------------------------------------
+local noclipOn = false
+local noclipOrig = {}
+
+track(RunService.Stepped:Connect(function()
+	if not noclipOn then return end
+	local char = lp.Character
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			if noclipOrig[part] == nil then noclipOrig[part] = part.CanCollide end
+			part.CanCollide = false
+		end
+	end
+end))
+
+local function noclipRestore()
+	for part, v in pairs(noclipOrig) do
+		if part.Parent then pcall(function() part.CanCollide = v end) end
+	end
+	noclipOrig = {}
+end
+
+local flyAtt, flyLV, flyAL = nil, nil, nil
+
+local function flyStop()
+	for _, o in ipairs({ flyAtt, flyLV, flyAL }) do
+		if o then pcall(function() o:Destroy() end) end
+	end
+	flyAtt, flyLV, flyAL = nil, nil, nil
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if hum then pcall(function() hum.PlatformStand = false end) end
+end
+
+local function flyStart()
+	local hrp = rootOf(lp)
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum then return false end
+	flyStop()
+	flyAtt = new("Attachment", { Name = "ProezaFlyAtt" }, hrp)
+	flyLV = new("LinearVelocity", {
+		Attachment0 = flyAtt, RelativeTo = Enum.ActuatorRelativeTo.World,
+		MaxForce = math.huge, VectorVelocity = Vector3.zero,
+	}, hrp)
+	flyAL = new("AlignOrientation", {
+		Mode = Enum.OrientationAlignmentMode.OneAttachment, Attachment0 = flyAtt,
+		MaxTorque = math.huge, Responsiveness = 30, CFrame = hrp.CFrame,
+	}, hrp)
+	hum.PlatformStand = true
+	return true
+end
+
+track(RunService.Heartbeat:Connect(function()
+	if not flyOn then return end
+	local hrp = rootOf(lp)
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 then return end
+	if not flyLV or flyLV.Parent ~= hrp then
+		if not flyStart() then return end
+	end
+	local cam = workspace.CurrentCamera
+	local move = Vector3.zero
+	local ctl = getControls()
+	if ctl then move = ctl:GetMoveVector()
+	else
+		local rel = cam.CFrame:VectorToObjectSpace(hum.MoveDirection)
+		move = Vector3.new(rel.X, 0, rel.Z)
+	end
+	local up = (UIS:IsKeyDown(Enum.KeyCode.Space) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.LeftControl) and 1 or 0)
+	local cf = cam.CFrame
+	flyLV.VectorVelocity = (cf.RightVector * move.X + cf.LookVector * (-move.Z)) * FLY_SPEED + Vector3.new(0, up * FLY_SPEED, 0)
+	flyAL.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + cf.LookVector)
+end))
+
+local glitchOn = false
+local glitchSpeed = 20
+
+local function setGlitchSpeed(n)
+	glitchSpeed = math.clamp(math.floor(n), 1, 100)
+	gSpeedLabel.Text = tostring(glitchSpeed)
+end
+
+local function refreshGlitchBtn()
+	glitchBtn.Text = glitchOn and "Desativar" or "Ativar"
+	glitchBtn.BackgroundColor3 = glitchOn and RED or BTN
+end
+
+track(glitchBtn.MouseButton1Click:Connect(function()
+	glitchOn = not glitchOn
+	refreshGlitchBtn()
+end))
+hookStep(gPlusBtn, 1, function(d) setGlitchSpeed(glitchSpeed + d) end)
+hookStep(gMinusBtn, -1, function(d) setGlitchSpeed(glitchSpeed + d) end)
+
+track(RunService.Heartbeat:Connect(function()
+	if not glitchOn or flyOn or carpet.flying then return end
+	local hrp = rootOf(lp)
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 then return end
+	if hum.FloorMaterial ~= Enum.Material.Air then return end
+	local md = hum.MoveDirection
+	if md.Magnitude < 0.1 then return end
+	local cam = workspace.CurrentCamera
+	local look = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+	if look.Magnitude < 0.01 then return end
+	local dir = md.Unit
+	if dir:Dot(look.Unit) > -0.35 then return end
+	local spd = hum.WalkSpeed + glitchSpeed
+	local v = hrp.AssemblyLinearVelocity
+	hrp.AssemblyLinearVelocity = Vector3.new(dir.X * spd, v.Y, dir.Z * spd)
+end))
+
+task.spawn(function()
+	while gui.Parent do
+		pcall(updateState)
+		if espOn then pcall(renderEsp) end
+		if ggun then pcall(pullGun) end
+		task.wait(0.1)
+	end
+end)
+
+----------------------------------------------------------------
+-- comandos
+----------------------------------------------------------------
+local function run(text)
+	text = text:gsub("^%s+", ""):gsub("%s+$", "")
+	local name, arg = text:match("^/(%S+)%s*(.*)$")
+	if not name then say("comece com /", false) return end
+	name = name:lower()
+
+	if name == "jail" then
+		local a = arg:lower()
+		local p
+		if a == "me" then p = lp else p = findPlayer(arg) end
+		if not p then say("jogador não encontrado", false) return end
+		local hrp = rootOf(p)
+		if not hrp then say(p.Name .. " sem personagem", false) return end
+		release(p)
+		jailed[p] = { cf = hrp.CFrame, char = p.Character, block = buildBlock(p.Character, hrp) }
+		say("preso (minha visão): " .. (p == lp and "você" or p.Name))
+	elseif name == "unjail" then
+		local a = arg:lower()
+		if a == "all" then
+			for p in pairs(jailed) do release(p) end
+			say("todos soltos")
+		elseif a == "me" then
+			release(lp)
+			say("você foi solto")
+		else
+			local p = findPlayer(arg)
+			if not p then say("jogador não encontrado", false) return end
+			release(p)
+			say("solto: " .. p.Name)
+		end
+	elseif name == "antifling" then
+		antifling = not antifling
+		say("antifling " .. (antifling and "ligado" or "desligado"))
+	elseif name == "esp" then
+		espOn = not espOn
+		if not espOn then clearEsp() end
+		say("esp " .. (espOn and "ligado" or "desligado"))
+	elseif name == "kill" then
+		local a = arg:lower()
+		local t
+		if a == "murder" then t = findByRole("murder")
+		elseif a == "xerife" or a == "sheriff" then t = findByRole("sheriff") or findByRole("hero")
+		else t = findPlayer(arg) end
+		if not t then say("alvo não encontrado", false) return end
+		say(voidFling(t) and (t.Name .. " indo pro void") or "aguarde / sem alvo")
+	elseif name == "ggun" then
+		ggun = not ggun
+		say("ggun " .. (ggun and "ligado" or "desligado"))
+	elseif name == "dparticles" then
+		dparticlesOn = not dparticlesOn
+		refreshAllParticles()
+		say("Dparticles " .. (dparticlesOn and "ligado" or "desligado"))
+	elseif name == "dparticles2" then
+		dparticles2On = not dparticles2On
+		refreshAllParticles()
+		say("Dparticles2 " .. (dparticles2On and "ligado" or "desligado"))
+	elseif name == "dshade" then
+		say("sombras " .. (toggleShadows() and "desativadas" or "ativadas"))
+	elseif name == "skybox1" then
+		say(applySky("skybox1") and "skybox 1 aplicada" or "erro na skybox", true)
+	elseif name == "skybox2" then
+		say(applySky("skybox2") and "skybox 2 aplicada" or "erro na skybox", true)
+	elseif name == "skybox3" then
+		local ok = pcall(applyGraySky)
+		if ok then say("céu forçado pra cinza") else say("erro na skybox", false) end
+	elseif name == "skyreset" then
+		skyReset()
+		say("céu original")
+	elseif name == "dreload" then
+		runDReload()
+	elseif name == "broomf" then
+		runBroom()
+	elseif name == "sc" then
+		local a = arg:lower()
+		if a == "reset" or a == "resetar" then
+			stretchReset()
+			say("FOV normal")
+		else
+			local n = tonumber(a:match("%d+"))
+			if n then setStretchVal(n) end
+			stretchApply()
+			say("FOV esticado: " .. stretchVal)
+		end
+	elseif name == "fog" then
+		say("fog " .. (fogToggle() and "ligado" or "desligado"))
+	elseif name == "noclip" then
+		noclipOn = not noclipOn
+		if not noclipOn then noclipRestore() end
+		say("noclip " .. (noclipOn and "ligado" or "desligado"))
+	elseif name == "fly" then
+		if carpet.flying then say("pare o tapete antes", false) return end
+		flyOn = not flyOn
+		if flyOn then
+			if not flyStart() then
+				flyOn = false
+				say("sem personagem pra voar", false)
+				return
+			end
+		else
+			flyStop()
+		end
+		say("fly " .. (flyOn and "ligado" or "desligado"))
+	else
+		say("comando desconhecido", false)
+	end
+end
+
+track(runBtn.MouseButton1Click:Connect(function() run(box.Text) end))
+track(box.FocusLost:Connect(function(enter) if enter then run(box.Text) end end))
+
+track(Players.PlayerRemoving:Connect(function(p)
+	release(p)
+	destroyIn(highlights, p)
+	destroyIn(ghostBoxes, p)
+	if deathBoxes[p] then pcall(function() deathBoxes[p].folder:Destroy() end) deathBoxes[p] = nil end
+end))
+
+----------------------------------------------------------------
+-- cleanup
+----------------------------------------------------------------
+local function cleanup()
+	for p in pairs(jailed) do release(p) end
+	clearEsp()
+	skyReset()
+	clearDeathBoxes()
+	pcall(gearExit)
+	for _, t in pairs(gearActive) do pcall(function() t:Destroy() end) end
+	if iceEquippedTool then pcall(function() iceEquippedTool:Destroy() end) end
+	pcall(stretchReset)
+	if fogOrig then
+		Lighting.FogColor = fogOrig.color
+		Lighting.FogStart = fogOrig.start
+		Lighting.FogEnd = fogOrig["end"]
+	end
+	for pe, v in pairs(particleOrig) do
+		if pe.Parent then pcall(function() pe.Enabled = v end) end
+	end
+	dparticlesOn, dparticles2On = false, false
+	pcall(flyStop)
+	pcall(noclipRestore)
+	Lighting.GlobalShadows = origShadows
+	if reloadConn then reloadConn:Disconnect() end
+	antifling, espOn, ggun, noReload, deathEffectOn = false, false, false, false, false
+	flyOn, noclipOn, glitchOn, hairdryerHolding = false, false, false, false
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	if gui then gui:Destroy() end
+end
+
+pcall(function() getgenv().__PROEZA_CLEAN = cleanup end)
